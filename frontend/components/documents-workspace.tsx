@@ -133,7 +133,11 @@ export function DocumentsWorkspace({ projectId }: { projectId: string }) {
         <aside className="space-y-2">
           {documents.map((item) => (
             <button className={`block w-full rounded-xl border p-3 text-left ${selected?.id === item.id ? "border-cyan-400 bg-cyan-50" : "border-slate-200 bg-white"}`} key={item.id} onClick={() => { setSelected(item); setDraft(item.content); }} type="button">
-              <span className="block font-medium">{item.title}</span><span className="text-xs capitalize text-slate-500">{item.doc_type}</span>
+              <span className="block font-medium">{item.title}</span>
+              <span className="block text-xs capitalize text-slate-500">{item.doc_type}</span>
+              <time className="mt-1 block text-xs text-slate-400" dateTime={item.created_at}>
+                {new Date(item.created_at).toLocaleString()}
+              </time>
             </button>
           ))}
           {documents.length === 0 && <p className="text-sm text-slate-500">No generated documents yet.</p>}

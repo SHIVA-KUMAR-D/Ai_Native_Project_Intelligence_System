@@ -1595,7 +1595,11 @@ async def list_project_documents(
         ),
         {"project_id": project_id, "role": user.role.lower()},
     )
-    return [dict(row) for row in result.mappings().all()]
+    documents = [dict(row) for row in result.mappings().all()]
+    for document in documents:
+        if document["doc_type"] in {"report", "presentation"}:
+            document["content"] = normalize_markdown_newlines(document["content"])
+    return documents
 
 
 @app.patch("/api/v1/documents/{document_id}")
