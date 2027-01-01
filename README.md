@@ -32,6 +32,10 @@ in `backend/.env`'s `DATABASE_URL`; neither file should be committed.
    python -m uvicorn app.main:app --reload --port 8001
    ```
 
+   Use an API key created in Google AI Studio, not an OAuth access token or
+   service-account credential. Settings load when the backend starts; after
+   replacing the key, restart FastAPI and rerun the seed command.
+
    The seed command creates an idempotent project and indexes its demo content
    with Gemini embeddings. It reports provider errors and does not substitute
    fabricated vectors.
@@ -60,3 +64,13 @@ documentation is at `http://localhost:8001/docs`, and the frontend is at
 
 These seeded credentials are for local demonstrations only. Change them before
 using any shared or deployed environment.
+
+### Creating accounts
+
+Use **Register** on the sign-in page. A project manager creates a workspace and
+its first project. Once signed in, the PM can issue a one-time invite for a
+Developer, Tester, or Client from a project page. Invites can optionally be
+email-bound and expire after 1–30 days; the raw code is only shown when created.
+Team members choose their matching role and provide the code during registration.
+Administrator accounts are provisioned separately and cannot be created through
+public registration.

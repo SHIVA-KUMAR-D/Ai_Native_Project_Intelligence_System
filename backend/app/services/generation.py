@@ -11,6 +11,10 @@ from app.services.genai_client import client as genai_client
 ResponseModel = TypeVar("ResponseModel", bound=BaseModel)
 
 
+def normalize_markdown_newlines(content: str) -> str:
+    return content.replace("\\r\\n", "\n").replace("\\n", "\n")
+
+
 async def generate_structured(
     *,
     prompt: str,

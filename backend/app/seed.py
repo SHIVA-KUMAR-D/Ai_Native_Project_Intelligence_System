@@ -400,6 +400,7 @@ async def seed() -> None:
             content="Please provide a short weekly summary of completed work and upcoming milestones.",
             allowed_roles=["admin", "pm", "client"],
         )
+        await session.commit()
         print(f"Seeded demo project {project_id}.")
 
 

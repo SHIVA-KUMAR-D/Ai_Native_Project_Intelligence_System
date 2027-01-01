@@ -96,7 +96,7 @@ export function AssistantDrawer({ projectId }: { projectId: string }) {
   return (
     <aside
       aria-label="Project AI assistant"
-      className={`fixed bottom-0 right-0 top-0 z-30 flex flex-col border-l border-slate-200 bg-white shadow-2xl transition-[width] ${
+      className={`fixed bottom-0 right-0 top-14 z-30 flex flex-col border-l border-slate-200 bg-white shadow-2xl transition-[width] ${
         open ? "w-full sm:w-[25rem]" : "w-14"
       }`}
     >

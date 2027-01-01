@@ -22,11 +22,23 @@ export type ChatResponse = {
   requires_approval: boolean;
 };
 
+export function redirectToSignIn() {
+  if (typeof window === "undefined") return;
+  window.localStorage.removeItem("access_token");
+  window.localStorage.removeItem("user_role");
+  window.location.replace("/");
+}
+
 export async function apiRequest<T>(
   path: string,
   token: string,
   init: RequestInit = {},
 ): Promise<T> {
+  if (!token) {
+    redirectToSignIn();
+    throw new Error("Please sign in to continue.");
+  }
+
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
     headers: {
@@ -35,6 +47,10 @@ export async function apiRequest<T>(
       ...init.headers,
     },
   });
+  if (response.status === 401 && typeof window !== "undefined") {
+    redirectToSignIn();
+    throw new Error("Your session has expired. Please sign in again.");
+  }
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as
       | { detail?: string }

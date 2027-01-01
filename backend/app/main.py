@@ -1,8 +1,11 @@
 import json
-from datetime import datetime, timezone
+import hashlib
+import re
+import secrets
+from datetime import datetime, timedelta, timezone
 from contextlib import asynccontextmanager
 from typing import Annotated, TypeAlias
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -13,6 +16,7 @@ from app.auth import (
     CurrentUser,
     create_access_token,
     get_current_user,
+    hash_password,
     require_project_access,
     require_roles,
     verify_password,
@@ -33,6 +37,9 @@ from app.schemas import (
     ImpactRequest,
     LoginRequest,
     LanguageRequest,
+    RegistrationInviteCreate,
+    RegistrationInviteResponse,
+    RegistrationRequest,
     ProjectImpactRequest,
     RequirementCreate,
     RequirementAnalysisRequest,
@@ -49,7 +56,7 @@ from app.schemas import (
     UserResponse,
 )
 from app.services.audit import record_audit
-from app.services.generation import generate_structured
+from app.services.generation import generate_structured, normalize_markdown_newlines
 from app.services.rag_service import (
     HIGH_IMPACT_PATTERN,
     answer_from_context,
@@ -150,6 +157,198 @@ async def login(request: LoginRequest, session: SessionDep) -> TokenResponse:
             full_name=user.full_name,
             role=user.role,
         ),
+    )
+
+
+@app.post("/api/v1/auth/register", response_model=TokenResponse, status_code=201)
+async def register(
+    request: RegistrationRequest, session: SessionDep
+) -> TokenResponse:
+    profile_details: dict[str, object] = {}
+    if request.role == "pm":
+        company_name = request.company_name.strip()
+        slug_base = re.sub(r"[^a-z0-9]+", "-", company_name.lower()).strip("-")
+        slug = f"{(slug_base or 'workspace')[:70]}-{uuid4().hex[:8]}"
+        company_result = await session.execute(
+            text(
+                """
+                INSERT INTO companies (name, slug)
+                VALUES (:name, :slug)
+                RETURNING id
+                """
+            ),
+            {"name": company_name, "slug": slug},
+        )
+        company_id = company_result.scalar_one()
+        profile_details = {"job_title": request.job_title}
+    else:
+        token_hash = hashlib.sha256(request.invite_code.encode("utf-8")).hexdigest()
+        invite_result = await session.execute(
+            text(
+                """
+                UPDATE registration_invites
+                SET used_at = NOW()
+                WHERE token_hash = :token_hash
+                  AND role = :role
+                  AND used_at IS NULL
+                  AND expires_at > NOW()
+                  AND (email IS NULL OR lower(email) = :email)
+                RETURNING id, company_id
+                """
+            ),
+            {
+                "token_hash": token_hash,
+                "role": request.role,
+                "email": request.email,
+            },
+        )
+        invite = invite_result.mappings().first()
+        if invite is None:
+            await session.rollback()
+            raise HTTPException(
+                status_code=400,
+                detail="Invite code is invalid, expired, already used, or not assigned to this email and role.",
+            )
+        company_id = invite["company_id"]
+        if request.role == "developer":
+            profile_details = {
+                "specialization": request.specialization,
+                "technology_stack": request.technology_stack,
+            }
+        elif request.role == "tester":
+            profile_details = {
+                "testing_focus": request.testing_focus,
+                "testing_tools": request.testing_tools,
+            }
+        else:
+            profile_details = {
+                "client_organization": request.client_organization,
+                "client_project_reference": request.client_project_reference,
+            }
+
+    user_result = await session.execute(
+        text(
+            """
+            INSERT INTO users
+                (company_id, email, password_hash, full_name, role, profile_details)
+            VALUES
+                (:company_id, :email, :password_hash, :full_name, :role,
+                 CAST(:profile_details AS jsonb))
+            ON CONFLICT (email) DO NOTHING
+            RETURNING id, company_id, email, full_name, role
+            """
+        ),
+        {
+            "company_id": company_id,
+            "email": request.email,
+            "password_hash": hash_password(request.password),
+            "full_name": request.full_name,
+            "role": request.role,
+            "profile_details": json.dumps(profile_details),
+        },
+    )
+    row = user_result.mappings().first()
+    if row is None:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail="An account with this email already exists.")
+
+    user = CurrentUser(
+        id=row["id"],
+        company_id=row["company_id"],
+        email=row["email"],
+        full_name=row["full_name"],
+        role=row["role"],
+    )
+    project_id = None
+    if request.role == "pm":
+        project_result = await session.execute(
+            text(
+                """
+                INSERT INTO projects
+                    (company_id, created_by, name, raw_description, status)
+                VALUES
+                    (:company_id, :created_by, :name, :description, 'active')
+                RETURNING id
+                """
+            ),
+            {
+                "company_id": company_id,
+                "created_by": user.id,
+                "name": request.project_name.strip(),
+                "description": request.project_description.strip(),
+            },
+        )
+        project_id = project_result.scalar_one()
+    await record_audit(
+        session,
+        user,
+        project_id,
+        "user.registered",
+        "user",
+        user.id,
+        {"role": user.role},
+        actor_type="human",
+    )
+    await session.commit()
+    return TokenResponse(
+        access_token=create_access_token(user),
+        user=UserResponse(
+            id=user.id,
+            email=user.email,
+            full_name=user.full_name,
+            role=user.role,
+        ),
+    )
+
+
+@app.post(
+    "/api/v1/auth/invitations",
+    response_model=RegistrationInviteResponse,
+    status_code=201,
+)
+async def create_registration_invite(
+    request: RegistrationInviteCreate,
+    session: SessionDep,
+    user: ManagerDep,
+) -> RegistrationInviteResponse:
+    invite_code = secrets.token_urlsafe(32)
+    expires_at = datetime.now(timezone.utc) + timedelta(days=request.expires_in_days)
+    result = await session.execute(
+        text(
+            """
+            INSERT INTO registration_invites
+                (company_id, created_by, email, role, token_hash, expires_at)
+            VALUES
+                (:company_id, :created_by, :email, :role, :token_hash, :expires_at)
+            RETURNING id
+            """
+        ),
+        {
+            "company_id": user.company_id,
+            "created_by": user.id,
+            "email": request.email,
+            "role": request.role,
+            "token_hash": hashlib.sha256(invite_code.encode("utf-8")).hexdigest(),
+            "expires_at": expires_at,
+        },
+    )
+    invite_id = result.scalar_one()
+    await record_audit(
+        session,
+        user,
+        None,
+        "registration.invite_created",
+        "registration_invite",
+        invite_id,
+        {"role": request.role, "email": request.email, "expires_at": expires_at.isoformat()},
+        actor_type="human",
+    )
+    await session.commit()
+    return RegistrationInviteResponse(
+        invite_code=invite_code,
+        role=request.role,
+        email=request.email,
+        expires_at=expires_at,
     )
 
 
@@ -1307,7 +1506,7 @@ async def _generate_project_report(
             status_code=502,
             detail=f"Generated presentation must contain 6 slides; received {len(output.slides)}.",
         )
-    content = output.status_report_markdown
+    content = normalize_markdown_newlines(output.status_report_markdown)
     metadata = {
         "slides": [slide.model_dump() for slide in output.slides],
         "audience": output.audience,

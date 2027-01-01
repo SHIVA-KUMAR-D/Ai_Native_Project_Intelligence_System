@@ -1,13 +1,109 @@
 from datetime import datetime
+import re
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+def _normalize_email(value: str) -> str:
+    normalized = value.strip().lower()
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", normalized):
+        raise ValueError("Enter a valid email address.")
+    return normalized
 
 
 class LoginRequest(BaseModel):
     email: str
     password: str
+
+
+class RegistrationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    full_name: str = Field(min_length=2, max_length=255)
+    email: str = Field(max_length=255)
+    password: str = Field(min_length=12, max_length=72)
+    role: Literal["pm", "developer", "tester", "client"]
+    invite_code: str | None = Field(default=None, min_length=20, max_length=128)
+    company_name: str | None = Field(default=None, min_length=2, max_length=255)
+    project_name: str | None = Field(default=None, min_length=2, max_length=255)
+    project_description: str | None = Field(default=None, min_length=10, max_length=10000)
+    job_title: str | None = Field(default=None, max_length=255)
+    specialization: Literal[
+        "frontend", "backend", "full_stack", "mobile", "data_ai", "devops", "other"
+    ] | None = None
+    technology_stack: list[str] = Field(default_factory=list, max_length=20)
+    testing_focus: Literal[
+        "functional", "automation", "performance", "security", "accessibility", "other"
+    ] | None = None
+    testing_tools: list[str] = Field(default_factory=list, max_length=20)
+    client_organization: str | None = Field(default=None, max_length=255)
+    client_project_reference: str | None = Field(default=None, max_length=255)
+
+    @field_validator(
+        "full_name",
+        "company_name",
+        "project_name",
+        "project_description",
+        "job_title",
+        "client_organization",
+        "client_project_reference",
+        mode="before",
+    )
+    @classmethod
+    def trim_text_fields(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value: str) -> str:
+        return _normalize_email(value)
+
+    @field_validator("password")
+    @classmethod
+    def limit_bcrypt_password_bytes(cls, value: str) -> str:
+        if len(value.encode("utf-8")) > 72:
+            raise ValueError("Password must not exceed 72 UTF-8 bytes.")
+        return value
+
+    @model_validator(mode="after")
+    def validate_role_fields(self):
+        if self.role == "pm":
+            if not self.company_name or not self.project_name or not self.project_description:
+                raise ValueError("PM registration requires a company and initial project.")
+            if self.invite_code:
+                raise ValueError("PM accounts create a workspace and cannot use invite codes.")
+        else:
+            if not self.invite_code:
+                raise ValueError("A PM-issued invite code is required for this role.")
+            if self.role == "developer" and not self.specialization:
+                raise ValueError("Developer registration requires a specialization.")
+            if self.role == "tester" and not self.testing_focus:
+                raise ValueError("Tester registration requires a testing focus.")
+            if self.role == "client" and not self.client_organization:
+                raise ValueError("Client registration requires an organization.")
+        return self
+
+
+class RegistrationInviteCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: Literal["developer", "tester", "client"]
+    email: str | None = Field(default=None, max_length=255)
+    expires_in_days: int = Field(default=7, ge=1, le=30)
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value: str | None) -> str | None:
+        return _normalize_email(value) if value else None
+
+
+class RegistrationInviteResponse(BaseModel):
+    invite_code: str
+    role: Literal["developer", "tester", "client"]
+    email: str | None
+    expires_at: datetime
 
 
 class RequirementCreate(BaseModel):

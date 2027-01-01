@@ -48,6 +48,7 @@ CREATE TABLE users (
                                 'devops', 'designer', 'ai_ml_engineer', 'client', 'stakeholder'
                             )
                         ),
+    profile_details     JSONB NOT NULL DEFAULT '{}'::JSONB,
     preferred_language  VARCHAR(10) NOT NULL DEFAULT 'en',
     is_active           BOOLEAN NOT NULL DEFAULT TRUE,
     created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -59,6 +60,21 @@ CREATE INDEX idx_users_role ON users(role);
 
 CREATE TRIGGER trg_users_updated_at
     BEFORE UPDATE ON users FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+CREATE TABLE registration_invites (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    company_id      UUID NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    created_by      UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    email           VARCHAR(255),
+    role            VARCHAR(30) NOT NULL CHECK (role IN ('developer', 'tester', 'client')),
+    token_hash      CHAR(64) NOT NULL UNIQUE,
+    expires_at      TIMESTAMPTZ NOT NULL,
+    used_at         TIMESTAMPTZ,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_registration_invites_company_expiry
+    ON registration_invites(company_id, expires_at);
 
 -- =============================================================================
 -- 3. PROJECTS (FR-01, FR-02, FR-19)

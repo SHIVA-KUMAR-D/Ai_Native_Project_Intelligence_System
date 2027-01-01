@@ -35,7 +35,17 @@ export default function ProjectsPage() {
         Workspace
       </p>
       <h1 className="mt-3 text-3xl font-semibold text-slate-950">Projects</h1>
-      {error && <p className="mt-6 text-sm text-rose-700">{error}</p>}
+      {error && (
+        <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-5">
+          <p className="text-sm text-amber-900">{error}</p>
+          <Link
+            className="mt-4 inline-flex rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-800"
+            href="/"
+          >
+            Go to sign in
+          </Link>
+        </div>
+      )}
       <div className="mt-8 grid gap-4 md:grid-cols-2">
         {projects.map((project) => (
           <Link

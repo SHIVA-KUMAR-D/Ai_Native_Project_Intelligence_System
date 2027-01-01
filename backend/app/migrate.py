@@ -6,7 +6,7 @@ import asyncpg
 from app.config import settings
 
 
-MIGRATION = Path(__file__).resolve().parents[1] / "migrations" / "001_stage3_4.sql"
+MIGRATIONS_DIR = Path(__file__).resolve().parents[1] / "migrations"
 
 
 async def main() -> None:
@@ -15,10 +15,12 @@ async def main() -> None:
     )
     connection = await asyncpg.connect(dsn)
     try:
-        await connection.execute(MIGRATION.read_text(encoding="utf-8"))
+        migrations = sorted(MIGRATIONS_DIR.glob("*.sql"))
+        for migration in migrations:
+            await connection.execute(migration.read_text(encoding="utf-8"))
     finally:
         await connection.close()
-    print("Applied Stage 3-4 database migration.")
+    print(f"Applied {len(migrations)} database migrations.")
 
 
 if __name__ == "__main__":
