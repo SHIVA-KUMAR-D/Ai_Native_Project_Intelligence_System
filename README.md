@@ -88,7 +88,9 @@ has usage limits, and Render services can sleep when idle.
    Set `DATABASE_URL` to the Neon connection string and `GEMINI_API_KEY` to a
    Google AI Studio API key. The Blueprint generates `JWT_SECRET` and runs the
    repeatable migrations when the service starts. Keep these values in Render's
-   environment settings, never in Git.
+   environment settings, never in Git. Neon URL options such as
+   `sslmode=require` and `channel_binding=require` are normalized for
+   SQLAlchemy/asyncpg by the backend.
 3. In Vercel, import this repository and set the project root to `frontend`.
    Add `NEXT_PUBLIC_API_BASE_URL` with the Render URL followed by
    `/api/v1` (for example, `https://your-api.onrender.com/api/v1`), then deploy.
