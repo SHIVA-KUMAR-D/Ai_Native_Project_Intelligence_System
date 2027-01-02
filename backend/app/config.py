@@ -32,11 +32,23 @@ class Settings(BaseSettings):
                 "postgresql+psycopg://", "postgresql+asyncpg://", 1
             )
         parts = urlsplit(value)
+        query_params = parse_qsl(parts.query, keep_blank_values=True)
+        ssl_value = next(
+            (item for key, item in query_params if key.lower() == "ssl"),
+            None,
+        )
+        if ssl_value is None:
+            ssl_value = next(
+                (item for key, item in query_params if key.lower() == "sslmode"),
+                None,
+            )
         query = [
             (key, item)
-            for key, item in parse_qsl(parts.query, keep_blank_values=True)
-            if key.lower() != "channel_binding"
+            for key, item in query_params
+            if key.lower() not in {"channel_binding", "sslmode", "ssl"}
         ]
+        if ssl_value is not None:
+            query.append(("ssl", ssl_value))
         return urlunsplit(parts._replace(query=urlencode(query)))
 
     @property
