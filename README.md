@@ -74,3 +74,31 @@ email-bound and expire after 1–30 days; the raw code is only shown when create
 Team members choose their matching role and provide the code during registration.
 Administrator accounts are provisioned separately and cannot be created through
 public registration.
+
+## Deployment
+
+This project is not deployable on GitHub Pages because it needs a Python API
+and PostgreSQL with `pgvector`. A free demo can use GitHub for source control,
+Neon for PostgreSQL, Render for FastAPI, and Vercel for Next.js. Free hosting
+has usage limits, and Render services can sleep when idle.
+
+1. Create a Neon PostgreSQL project and run [`docs/schema.sql`](docs/schema.sql)
+   once in its SQL Editor. This creates the base tables and enables `pgvector`.
+2. In Render, create a Blueprint from this repository and select `render.yaml`.
+   Set `DATABASE_URL` to the Neon connection string and `GEMINI_API_KEY` to a
+   Google AI Studio API key. The Blueprint generates `JWT_SECRET` and runs the
+   repeatable migrations when the service starts. Keep these values in Render's
+   environment settings, never in Git.
+3. In Vercel, import this repository and set the project root to `frontend`.
+   Add `NEXT_PUBLIC_API_BASE_URL` with the Render URL followed by
+   `/api/v1` (for example, `https://your-api.onrender.com/api/v1`), then deploy.
+4. Add the Vercel deployment origin (for example, `https://your-app.vercel.app`)
+   to Render's comma-separated `CORS_ALLOWED_ORIGINS` environment variable.
+   Redeploy the backend after changing it.
+5. Open the deployed frontend and use **Register** to create the first
+   project-manager account. Do not run `python -m app.seed` in a shared
+   deployment; it creates publicly documented demo accounts.
+
+For a Vercel project, configure `NEXT_PUBLIC_API_BASE_URL` in its environment
+settings before the first deployment. Keep database credentials and AI keys
+only in the hosting providers' secret environment-variable settings.
